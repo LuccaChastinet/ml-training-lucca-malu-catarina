@@ -109,6 +109,7 @@ treinos.
 | `--cpu-amount` | Sim, exceto com `--download-only` | Quantidades de CPUs, separadas por vírgula (ex.: `4` ou `1,2,4`) |
 | `--parallelism` | Não | `data` (padrão), `threads` ou `both` |
 | `--use-gpu` | Não | `true` ou `false` (padrão: `false`) |
+| `--seed` | Não | Seed(s) separadas por vírgula (padrão: `42`). Cada seed repete todos os treinos (ex.: `42,43,44` roda tudo 3 vezes) |
 | `--data-dir` | Não | Pasta onde os datasets ficam guardados (padrão: `data`) |
 | `--download-only` | Não | Só baixa e prepara os datasets, sem treinar (aí `--cpu-amount` não é necessário) |
 | CSV de treino e `--test-csv` | Não | Só para o `mnist`: usa CSVs próprios em vez de baixar |
@@ -194,9 +195,10 @@ datasets são baixados normalmente.
 Todos os treinos rodam por 10 épocas, com lotes de 64 exemplos por worker e
 otimizador Adam. Cada treino é salvo em uma pasta própria:
 
-- `results/<dataset>/workers_N/`: paralelismo de dados com N workers;
-- `results/<dataset>/threads_N/`: 1 processo com N threads;
-- com GPU, o nome da pasta termina em `_gpu` (ex.: `results/cifar10/workers_4_gpu/`).
+- `results/<dataset>/workers_N_seedS/`: paralelismo de dados com N workers;
+- `results/<dataset>/threads_N_seedS/`: 1 processo com N threads;
+- com GPU, o nome tem `_gpu`; o nome sempre termina com a seed (ex.:
+  `results/cifar10/workers_4_gpu_seed42/`).
 
 Em cada pasta ficam:
 

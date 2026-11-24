@@ -15,9 +15,11 @@ Excel.
 ## Resumo rápido
 
 1. Instale o **Docker Desktop** ([passo 1](#passo-1-instalar-o-docker-desktop)).
+   Com 16 GB de RAM ou mais, dê mais memória a ele
+   ([veja como](#dar-mais-memória-ao-docker-se-tiver-16-gb-de-ram-ou-mais)).
 2. Crie uma pasta e abra o **PowerShell** nela ([passo 2](#passo-2-criar-uma-pasta-e-abrir-o-powershell)).
 3. Baixe o programa ([passo 3](#passo-3-baixar-o-programa)):
-   `docker pull luccachastinet/ml-training:1.0`
+   `docker pull luccachastinet/ml-training:1.1`
 4. Rode um teste rápido ([passo 4](#passo-4-fazer-um-teste-rápido)).
 5. Rode o treinamento completo ([passo 5](#passo-5-rodar-o-treinamento-completo)).
 6. Abra os resultados no Excel ([passo 6](#passo-6-ver-os-resultados)).
@@ -72,6 +74,68 @@ pessoal e educacional.
 Se aparecer algum erro aqui, veja [Problemas comuns](#problemas-comuns),
 principalmente os itens sobre **WSL** e **virtualização**.
 
+### Dar mais memória ao Docker (se tiver 16 GB de RAM ou mais)
+
+Por padrão, o Docker usa só parte da memória do computador, e o treinamento
+pode parar por falta de memória. Se o seu computador tem **16 GB ou mais** de
+RAM, libere mais memória para o Docker. Com **8 GB**, pule esta parte.
+
+| RAM do seu computador | Memória para o Docker |
+| --- | --- |
+| 16 GB | `memory=12GB` |
+| 32 GB | `memory=30GB` |
+
+1. Abra o **PowerShell** (procure no menu Iniciar).
+2. Cole o comando abaixo e aperte **Enter**. Antes, troque:
+   - `12GB` pelo valor da tabela acima;
+   - `16` pelo número de **Processadores lógicos** do seu computador (veja a
+     dica em [O que você precisa](#o-que-você-precisa)).
+
+   ```powershell
+   Set-Content -Path "$env:USERPROFILE\.wslconfig" -Value "[wsl2]`r`nmemory=12GB`r`nprocessors=16" -Encoding ascii
+   Get-Content "$env:USERPROFILE\.wslconfig"
+   ```
+
+   Devem aparecer três linhas: `[wsl2]`, `memory=...` e `processors=...`.
+   Se já existia um arquivo **.wslconfig**, ele é substituído.
+
+3. Confira se o arquivo ficou certo. Cole:
+
+   ```powershell
+   Get-ChildItem $env:USERPROFILE -Force -Filter ".wslconfig*"
+   ```
+
+   Deve aparecer **só** `.wslconfig`, sem `.txt` no final. Se aparecer um
+   `.wslconfig.txt` (criado pelo Bloco de Notas, por exemplo), apague esse
+   arquivo `.txt`. Ele não funciona.
+
+4. Feche o Docker Desktop de verdade: clique na **setinha para cima** perto do
+   relógio do Windows, clique com o botão direito no ícone do Docker (a baleia)
+   e escolha **Quit Docker Desktop**.
+5. No PowerShell, cole e aperte **Enter**:
+
+   ```powershell
+   wsl --shutdown
+   ```
+
+6. Confira se tudo fechou:
+
+   ```powershell
+   wsl -l -v
+   ```
+
+   Na coluna **STATE**, tudo deve estar como **Stopped**. Se algo ainda
+   aparecer como **Running**, espere alguns segundos e rode o comando de novo.
+7. Abra o **Docker Desktop** de novo e espere aparecer **Engine running**.
+8. Confira se a memória aumentou:
+
+   ```powershell
+   docker info --format "CPUs: {{.NCPU}}  RAM: {{.MemTotal}}"
+   ```
+
+   A RAM aparece em bytes. Por exemplo, `12GB` aparece como um número perto
+   de **12.000.000.000** (cerca de 12 seguido de 9 dígitos).
+
 ---
 
 ## Passo 2: Criar uma pasta e abrir o PowerShell
@@ -96,7 +160,7 @@ principalmente os itens sobre **WSL** e **virtualização**.
 No PowerShell, cole o comando abaixo e aperte **Enter**:
 
 ```powershell
-docker pull luccachastinet/ml-training:1.0
+docker pull luccachastinet/ml-training:1.1
 ```
 
 O download tem cerca de **6,6 GB** e pode levar de alguns minutos a mais de uma
@@ -104,7 +168,7 @@ hora, conforme a sua internet. Você vai ver várias linhas de progresso. Quando
 terminar, aparece uma linha parecida com:
 
 ```
-Status: Downloaded newer image for luccachastinet/ml-training:1.0
+Status: Downloaded newer image for luccachastinet/ml-training:1.1
 ```
 
 Esse passo só precisa ser feito **uma vez**.
@@ -117,7 +181,7 @@ Antes do treinamento completo, faça um teste curto (menos de 1 minuto) para
 confirmar que tudo funciona. Cole no PowerShell:
 
 ```powershell
-docker run -it --rm --shm-size=4g -v "${PWD}\resultados:/app/results" luccachastinet/ml-training:1.0 --dataset breast_cancer --cpu-amount 1,2
+docker run -it --rm --shm-size=4g -v "${PWD}\resultados:/app/results" luccachastinet/ml-training:1.1 --dataset breast_cancer --cpu-amount 1,2
 ```
 
 Vão aparecer várias linhas de texto. No final, você deve ver algo assim:
@@ -154,14 +218,6 @@ início deste guia).
 
 > ⚠️ Com **8 GB de RAM** ou menos, não use 16. Use no máximo `1,2,4,8`.
 
-### Sem placa de vídeo NVIDIA
-
-Cole o comando abaixo, trocando `1,2,4,8,16` pela sua escolha da tabela:
-
-```powershell
-docker run -it --rm --shm-size=4g -v "${PWD}\resultados:/app/results" luccachastinet/ml-training:1.0 --dataset all --cpu-amount 1,2,4,8,16 --parallelism both
-```
-
 ### Com placa de vídeo NVIDIA
 
 Se o seu computador tem placa NVIDIA, primeiro confirme que o driver está
@@ -179,7 +235,7 @@ computador.
 Depois, rode o treinamento com a placa de vídeo:
 
 ```powershell
-docker run -it --rm --gpus all --shm-size=4g -v "${PWD}\resultados:/app/results" luccachastinet/ml-training:1.0 --dataset all --cpu-amount 1,2,4,8,16 --use-gpu true --parallelism both
+docker run -it --rm --gpus all --shm-size=4g -v "${PWD}\resultados:/app/results" luccachastinet/ml-training:1.1 --dataset all --cpu-amount 1,2,4,8,16 --use-gpu true --parallelism both --seed 42,43,44
 ```
 
 ### Quanto tempo demora
@@ -288,9 +344,9 @@ Confira o `nvidia-smi` (passo 5) ou use o comando **sem placa de vídeo**.
 ### O treinamento para com "Killed" ou o Docker fecha sozinho
 
 Faltou memória RAM. Rode de novo com menos CPUs, por exemplo
-`--cpu-amount 1,2,4`. Se quiser, também dá para dar mais memória ao Docker:
-abra o Docker Desktop → **Settings** (ícone de engrenagem) → **Resources** (se
-essa opção aparecer).
+`--cpu-amount 1,2,4`. Se o computador tem 16 GB de RAM ou mais, também dá para
+dar mais memória ao Docker: veja
+[Dar mais memória ao Docker](#dar-mais-memória-ao-docker-se-tiver-16-gb-de-ram-ou-mais).
 
 ### A pasta "resultados" não apareceu
 
@@ -311,7 +367,7 @@ Quando não precisar mais do programa, apague-o para liberar os ~7 GB. No
 PowerShell:
 
 ```powershell
-docker rmi luccachastinet/ml-training:1.0
+docker rmi luccachastinet/ml-training:1.1
 ```
 
 Depois, se quiser, desinstale o **Docker Desktop** em Configurações → Aplicativos.

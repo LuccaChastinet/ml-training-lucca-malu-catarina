@@ -32,7 +32,7 @@ from torch.utils.data.distributed import DistributedSampler
 from data_sources import DATASET_NAMES, load_dataset, prepare_dataset
 
 BATCH_SIZE = 64
-SEED = 42
+DEFAULT_SEED = 42
 NUM_EPOCHS = 10
 LEARNING_RATE = 0.001
 RESULTS_DIR = Path("results")
@@ -407,12 +407,13 @@ def train_worker(rank, config):
             backend=DIST_BACKEND, init_method=config["init_method"],
             rank=rank, world_size=workers,
         )
-    set_seed(SEED)
+    seed = config["seed"]
+    set_seed(seed)
 
     if distributed:
         train_sampler = DistributedSampler(
             bundle.train, num_replicas=workers, rank=rank, shuffle=True,
-            seed=SEED,
+            seed=seed,
         )
         train_loader = DataLoader(bundle.train, batch_size=BATCH_SIZE,
                                   sampler=train_sampler)
@@ -529,7 +530,7 @@ def train_worker(rank, config):
         "acc_final_teste": None if is_regression else test_metrics[-1],
         "mae_final_treino": train_metrics[-1] if is_regression else None,
         "mae_final_teste": test_metrics[-1] if is_regression else None,
-        "seed": SEED,
+        "seed": seed,
         "data_hora_execucao": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         **config["system_info"],
     }
@@ -553,7 +554,8 @@ def train_worker(rank, config):
     return results
 
 
-def run_training(bundle, cpus, device, parallelism, output_dir, system_info):
+def run_training(bundle, cpus, device, parallelism, seed, output_dir,
+                 system_info):
     """Um treino com ``cpus`` CPUs no modo de paralelismo escolhido."""
     if parallelism == "data":
         workers, threads = cpus, 1
@@ -562,7 +564,7 @@ def run_training(bundle, cpus, device, parallelism, output_dir, system_info):
         workers, threads = 1, cpus
         label = f"1 processo x {cpus} thread(s)"
     gpu_label = "com GPU" if device.type == "cuda" else "sem GPU"
-    print(f"\n===== {bundle.name}: {label}, {gpu_label} =====")
+    print(f"\n===== {bundle.name}: {label}, {gpu_label}, seed {seed} =====")
 
     config = {
         "bundle": bundle,
@@ -570,6 +572,7 @@ def run_training(bundle, cpus, device, parallelism, output_dir, system_info):
         "workers": workers,
         "threads": threads,
         "parallelism": parallelism,
+        "seed": seed,
         "device": str(device),
         "output_dir": output_dir,
         "system_info": system_info,
@@ -656,6 +659,14 @@ def parse_args():
         "na CPU.",
     )
     parser.add_argument(
+        "--seed",
+        default=str(DEFAULT_SEED),
+        help=f"Seed(s) do treino, separadas por vírgula (padrão: {DEFAULT_SEED}). "
+        "Cada seed repete todos os treinos: '42,43,44' roda tudo 3 vezes. "
+        "Muda a inicialização do modelo e a ordem dos batches; a divisão "
+        "treino/teste dos dados continua sempre a mesma.",
+    )
+    parser.add_argument(
         "--data-dir",
         type=Path,
         default=Path("data"),
@@ -701,6 +712,18 @@ def parse_args():
         )
     if len(set(args.cpu_list)) != len(args.cpu_list):
         parser.error(f"--cpu-amount tem valores repetidos: {args.cpu_amount!r}")
+
+    try:
+        args.seed_list = [int(v) for v in args.seed.split(",")]
+    except ValueError:
+        args.seed_list = []
+    if not args.seed_list or min(args.seed_list) < 0:
+        parser.error(
+            "--seed deve ser uma lista de inteiros não negativos separados por "
+            f"vírgula (ex.: 42 ou 42,43,44); recebido: {args.seed!r}"
+        )
+    if len(set(args.seed_list)) != len(args.seed_list):
+        parser.error(f"--seed tem valores repetidos: {args.seed!r}")
 
     # No Linux, os workers compartilham o dataset via /dev/shm. No Docker ele
     # tem só 64 MB por padrão, e o treino falharia no meio da execução.
@@ -790,6 +813,7 @@ def main():
     for key, value in system_info.items():
         print(f"  {key}: {value}")
     print("Datasets:", ", ".join(args.dataset_list))
+    print("Seeds:", ", ".join(map(str, args.seed_list)))
 
     devices = [torch.device("cpu")]
     if args.use_gpu:
@@ -844,22 +868,24 @@ def main():
             failures.append(dataset_name)
             continue
 
-        for cpus in args.cpu_list:
-            for device in devices:
-                for parallelism in PARALLELISM_MODES[args.parallelism]:
-                    prefix = "workers" if parallelism == "data" else "threads"
-                    suffix = "_gpu" if device.type == "cuda" else ""
-                    output_dir = (RESULTS_DIR / dataset_name
-                                  / f"{prefix}_{cpus}{suffix}")
-                    all_results.append(run_training(
-                        bundle, cpus, device, parallelism, output_dir,
-                        system_info,
-                    ))
-                    # Salva a cada treino, para não perder nada se algo parar.
-                    write_results_table(all_results, table_file)
-                    with summary_file.open("w", encoding="utf-8") as file:
-                        json.dump(all_results, file, indent=4,
-                                  ensure_ascii=False)
+        runs = [(seed, cpus, device, parallelism)
+                for seed in args.seed_list
+                for cpus in args.cpu_list
+                for device in devices
+                for parallelism in PARALLELISM_MODES[args.parallelism]]
+        for seed, cpus, device, parallelism in runs:
+            prefix = "workers" if parallelism == "data" else "threads"
+            suffix = "_gpu" if device.type == "cuda" else ""
+            output_dir = (RESULTS_DIR / dataset_name
+                          / f"{prefix}_{cpus}{suffix}_seed{seed}")
+            all_results.append(run_training(
+                bundle, cpus, device, parallelism, seed, output_dir,
+                system_info,
+            ))
+            # Salva a cada treino, para não perder nada se algo parar.
+            write_results_table(all_results, table_file)
+            with summary_file.open("w", encoding="utf-8") as file:
+                json.dump(all_results, file, indent=4, ensure_ascii=False)
         del bundle
 
     if not all_results:
@@ -870,7 +896,8 @@ def main():
         print(
             f"  {result['dataset']:<16} {result['cpus']:>2} CPU(s) "
             f"{result['paralelismo']:<7} "
-            f"{'com GPU' if result['gpu'] else 'sem GPU'}: "
+            f"{'com GPU' if result['gpu'] else 'sem GPU'} "
+            f"seed {result['seed']}: "
             f"{result['tempo_total_segundos']:.2f}s | {format_metric(result)}"
         )
     if failures:
