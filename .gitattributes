@@ -1,0 +1,3 @@
+# Scripts que rodam no Linux: sempre com quebra de linha LF.
+*.sh text eol=lf
+*.sbatch text eol=lf
